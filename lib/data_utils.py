@@ -20,20 +20,20 @@ Functions:
 5. print_dataset_range(dataset_dict: dict, name: str = 'default') -> None:
    Prints the range of values in the dataset.
 
-6. get_minmax_normalization_stats(train_dataset_dict: dict) -> list:
-   Calculates the minimum and maximum values for each feature dimension in the training dataset and exports the normalization statistics to a CSV file.
+623. get_std_normalization_stats(train_dataset_dict: dict) -> list:
+   Calculates the mean and standard deviation for each feature dimension in the training dataset and exports the normalization statistics to a CSV file.
 
-7. minmax_normalize_dataset(norm_stats: list, train_dataset_dict: dict, val_dataset_dict: dict, test_dataset_dict: dict) -> tuple:
-   Normalizes the dataset using the provided normalization statistics.
+24. std_normalize_dataset(norm_stats: list, train_dataset_dict: dict, val_dataset_dict: dict, test_dataset_dict: dict) -> tuple:
+   Normalizes the dataset using the provided mean and standard deviation statistics.
 
-8. read_minmax_normalization_stats(file_path: str = './data/minmax_normalization_stats.csv') -> list:
-   Reads the normalization statistics from a CSV file.
+25. read_std_normalization_stats(file_path: str = './data/std_normalization_stats.csv') -> list:
+   Reads the mean and standard deviation statistics from a CSV file.
 
-9. inverse_minmax_normalize_prediction_graph(prediction_graph: torch_geometric.data.Data, norm_stats: list) -> torch_geometric.data.Data:
-   Inverse normalizes the prediction graph using the provided normalization statistics.
+26. inverse_std_normalize_prediction_graph(prediction_graph: torch_geometric.data.Data, norm_stats: list) -> torch_geometric.data.Data:
+   Inverse normalizes the prediction graph using the provided mean and standard deviation.
 
-10. minmax_normalize_input_graph(input_graph: torch_geometric.data.Data, norm_stats: list) -> torch_geometric.data.Data:
-   Normalizes the input graph using the provided normalization statistics.
+27. std_normalize_input_graph(input_graph: torch_geometric.data.Data, norm_stats: list) -> torch_geometric.data.Data:
+   Normalizes the input graph using the provided mean and standard deviation.
 
 Author: Sankalp Jena
 Date: 29 July 2023
@@ -128,7 +128,7 @@ def write_csv_file(case_numbers, obstacle_types, filename):
 
 
 
-def split_dataset(pyg_graph_dict, train_ratio=0.8, val_ratio=0.1):
+def split_dataset(pyg_graph_dict, train_ratio=0.9, val_ratio=0.05, test_ratio=0.05):
     """
     Splits the PyG graph dictionary into train, validation, and test datasets based on the provided ratios.
     Also writes the case numbers, obstacle types, and Ub values of each dataset to separate CSV files.
@@ -219,191 +219,109 @@ def print_dataset_range(dataset_dict, name='default'):
         logs.info('(tau_yx) : [%s, %s]!\n',
                   min_value_y[0], max_value_y[0])
 
-def get_minmax_normalization_stats(train_dataset_dict):
+def get_std_normalization_stats(train_dataset_dict):
     """
-    Calculates the minimum and maximum values for each feature dimension in the training dataset
+    Calculates the mean and standard deviation for each feature dimension in the training dataset
     and exports the normalization statistics to a CSV file.
-
-    Args:
-        train_dataset_dict (dict): Dictionary containing training datasets with PyG graphs.
-
-    Returns:
-        list: List containing the minimum and maximum values for each feature dimension.
     """
-    # Calculate the minimum and maximum values of each feature dimension in Data.x
-    x_train = [element.x for element in train_dataset_dict.values()]  # Extract Data.x from training dataset
-    x_train = torch.cat(x_train, dim=0)  # Concatenate all Data.x tensors
+    # Calculate Mean/Std of Data.x
+    x_train = [element.x for element in train_dataset_dict.values()]
+    x_train = torch.cat(x_train, dim=0)
     
-    min_x = x_train.min(dim=0).values
-    max_x = x_train.max(dim=0).values
+    mean_x = x_train.mean(dim=0)
+    std_x = x_train.std(dim=0)
+    # Avoid division by zero
+    std_x[std_x < 1e-8] = 1.0
     
-    # Calculate the minimum and maximum values of each feature dimension in Data.y
-    y_train = [element.y for element in train_dataset_dict.values()]  # Extract Data.y from training dataset
-    y_train = torch.cat(y_train, dim=0)  # Concatenate all Data.y tensors
-    min_y = y_train.min(dim=0).values
-    max_y = y_train.max(dim=0).values
+    # Calculate Mean/Std of Data.y
+    y_train = [element.y for element in train_dataset_dict.values()] 
+    y_train = torch.cat(y_train, dim=0)
+    mean_y = y_train.mean(dim=0)
+    std_y = y_train.std(dim=0)
+    std_y[std_y < 1e-8] = 1.0
     
-    # Export normalization statistics to a CSV file
-    # For model with 3 outputs
-    if len(min_y.tolist()) == 3:
-        stats = {
-            'min_x[pos_x,pos_y,node_tag]': min_x.tolist(),
-            'max_x[pos_x,pos_y,node_tag]': max_x.tolist(),
-            'min_y[ux, uy, tau_yx]': min_y.tolist(),
-            'max_y[ux, uy, tau_yx]': max_y.tolist()
-        }
+    stats = {
+        'mean_x': mean_x.tolist(),
+        'std_x': std_x.tolist(),
+        'mean_y': mean_y.tolist(),
+        'std_y': std_y.tolist()
+    }
 
-    else:
-        stats = {
-            'min_x[pos_x,pos_y,node_tag]': min_x.tolist(),
-            'max_x[pos_x,pos_y,node_tag]': max_x.tolist(),
-            'min_y[ux, uy, tau_yx]': min_y.tolist(),
-            'max_y[ux, uy, tau_yx]': max_y.tolist()
-        }
-
-    csv_file_path = './data/minmax_normalization_stats.csv'
-
+    csv_file_path = './data/std_normalization_stats.csv'
     with open(csv_file_path, 'w', newline='') as csvfile:
         writer = csv.DictWriter(csvfile, fieldnames=stats.keys())
         writer.writeheader()
         writer.writerow(stats)
     
-    norm_stats = [min_x, max_x, min_y, max_y]
+    norm_stats = [mean_x, std_x, mean_y, std_y]
     return norm_stats
 
-def minmax_normalize_dataset(norm_stats, train_dataset_dict, val_dataset_dict, test_dataset_dict):
+def std_normalize_dataset(norm_stats, train_dataset_dict, val_dataset_dict, test_dataset_dict):
     """
-    Normalizes the dataset using the provided normalization statistics.
-
-    Args:
-        norm_stats (list): List containing the normalization statistics.
-        train_dataset_dict (dict): Dictionary containing the training dataset.
-        val_dataset_dict (dict): Dictionary containing the validation dataset.
-        test_dataset_dict (dict): Dictionary containing the test dataset.
-
-    Returns:
-        tuple: Tuple containing the normalized training, validation, and test datasets.
+    Normalizes the dataset using Mean/Std scaling (Z-score).
     """
-    # Unpack the normalization statistics
-    min_x, max_x, min_y, max_y = norm_stats
+    mean_x, std_x, mean_y, std_y = norm_stats
     
-    logs.info('Normalization stats are:\n')
-    logs.info('min_x[pos_x,pos_y,node_tag]: %s', min_x)
-    logs.info('max_x[pos_x,pos_y,node_tag]: %s', max_x)
-    logs.info('min_y[ux, uy, tau_yx]: %s', min_y)
-    logs.info('max_y[ux, uy, tau_yx]: %s', max_y)
-
-    # Range of values before normalization (Data.x)
-    logs.info('BEFORE:\n')
-    print_dataset_range(train_dataset_dict, name='Training Set')
-    print_dataset_range(val_dataset_dict, name='Validation Set')
-    print_dataset_range(test_dataset_dict, name='Test Set')
-
     # Normalize feature vector (Data.x)
     for element in train_dataset_dict.values():
-        element.x = (element.x - min_x) / (max_x - min_x)
+        element.x = (element.x - mean_x) / std_x
 
     for element in val_dataset_dict.values():
-        element.x = (element.x - min_x) / (max_x - min_x)
+        element.x = (element.x - mean_x) / std_x
 
     for element in test_dataset_dict.values():
-        element.x = (element.x - min_x) / (max_x - min_x)
+        element.x = (element.x - mean_x) / std_x
 
     # Normalize target vector (Data.y)
     for element in train_dataset_dict.values():
-        element.y = (element.y - min_y) / (max_y - min_y)
+        element.y = (element.y - mean_y) / std_y
 
     for element in val_dataset_dict.values():
-        element.y = (element.y - min_y) / (max_y - min_y)
+        element.y = (element.y - mean_y) / std_y
 
     for element in test_dataset_dict.values():
-        element.y = (element.y - min_y) / (max_y - min_y)
+        element.y = (element.y - mean_y) / std_y
 
-    # Output the range of values after normalization
-    logs.info('AFTER:\n')
-    print_dataset_range(train_dataset_dict, name='Training Set')
-    print_dataset_range(val_dataset_dict, name='Validation Set')
-    print_dataset_range(test_dataset_dict, name='Test Set')
-
-    logs.info('Dataset normalized using Training Set statistics in ./data/minmax_normalization_stats.csv!')
-
+    logs.info('Dataset z-score normalized using stats in ./data/std_normalization_stats.csv!')
     return train_dataset_dict, val_dataset_dict, test_dataset_dict
 
-def read_minmax_normalization_stats(file_path='./data/minmax_normalization_stats.csv'):
-    """
-    Reads the normalization statistics from a CSV file.
-
-    Args:
-        file_path (str): Path to the CSV file containing the normalization statistics.
-
-    Returns:
-        list: List containing the normalization statistics.
-    """
+def read_std_normalization_stats(file_path='./data/std_normalization_stats.csv'):
+    """Reads mean/std stats from CSV."""
     with open(file_path, 'r') as file:
         csv_reader = csv.reader(file)
-        header = next(csv_reader)  # Skip the header row
-        stats = next(csv_reader)  # Read the statistics row
+        next(csv_reader) # header
+        stats = next(csv_reader)
+        
+        mean_x = [float(v) for v in stats[0].strip('[]').split(',')]
+        std_x = [float(v) for v in stats[1].strip('[]').split(',')]
+        mean_y = [float(v) for v in stats[2].strip('[]').split(',')]
+        std_y = [float(v) for v in stats[3].strip('[]').split(',')]
 
-        # Parse the statistics as lists of floats
-        min_x = [float(value) for value in stats[0].strip('[]').split(',')]
-        max_x = [float(value) for value in stats[1].strip('[]').split(',')]
-        min_y = [float(value) for value in stats[2].strip('[]').split(',')]
-        max_y = [float(value) for value in stats[3].strip('[]').split(',')]
+    return [mean_x, std_x, mean_y, std_y]
 
-        normalization_stats = [min_x, max_x, min_y, max_y]
+def inverse_std_normalize_prediction_graph(prediction_graph, norm_stats):
+    """Inverse Z-score normalization."""
+    mean_x, std_x, mean_y, std_y = norm_stats
+    
+    mx = torch.tensor(mean_x, dtype=torch.float32)
+    sx = torch.tensor(std_x, dtype=torch.float32)
+    prediction_graph.x = prediction_graph.x * sx + mx
 
-    return normalization_stats
-
-def inverse_minmax_normalize_prediction_graph(prediction_graph, norm_stats):
-    """
-    Inverse normalizes the prediction graph using the provided normalization statistics.
-
-    Args:
-        prediction_graph (torch_geometric.data.Data): Prediction graph to be inverse normalized.
-        normalization_stats (list): List containing the normalization statistics.
-
-    Returns:
-        torch_geometric.data.Data: Inverse normalized prediction graph.
-    """
-    min_x, max_x, min_y, max_y = norm_stats
-
-    # Inverse normalize x values
-    x_min = torch.tensor(min_x, dtype=torch.float32)
-    x_max = torch.tensor(max_x, dtype=torch.float32)
-    prediction_graph.x = prediction_graph.x * (x_max - x_min) + x_min
-
-    # Inverse normalize y values
-    y_min = torch.tensor(min_y, dtype=torch.float32)
-    y_max = torch.tensor(max_y, dtype=torch.float32)
-    prediction_graph.y = prediction_graph.y * (y_max - y_min) + y_min
+    my = torch.tensor(mean_y, dtype=torch.float32)
+    sy = torch.tensor(std_y, dtype=torch.float32)
+    prediction_graph.y = prediction_graph.y * sy + my
 
     return prediction_graph
 
+def std_normalize_input_graph(input_graph, norm_stats):
+    """Normalize a single graph using mean/std."""
+    mean_x, std_x, mean_y, std_y = norm_stats
+    mx = torch.tensor(mean_x, dtype=torch.float32)
+    sx = torch.tensor(std_x, dtype=torch.float32)
+    my = torch.tensor(mean_y, dtype=torch.float32)
+    sy = torch.tensor(std_y, dtype=torch.float32)
 
+    X = (input_graph.x - mx) / sx
+    Y = (input_graph.y - my) / sy
 
-def minmax_normalize_input_graph(input_graph, norm_stats):
-    """
-    Normalizes the input graph using the provided normalization statistics.
-
-    Args:
-        norm_stats (list): List containing the normalization statistics.
-        input_graph (torch_geometric.data.Data): Input graph to be normalized.
-
-    Returns:
-        torch_geometric.data.Data: Normalized input graph.
-    """
-    # Unpack the normalization statistics
-    min_x, max_x, min_y, max_y = norm_stats
-    min_x = torch.tensor(min_x, dtype=torch.float32)
-    max_x = torch.tensor(max_x, dtype=torch.float32)
-    min_y = torch.tensor(min_y, dtype=torch.float32)
-    max_y = torch.tensor(max_y, dtype=torch.float32)
-
-    # Normalize feature vector (Data.x)
-    X = (input_graph.x - min_x) / (max_x - min_x)
-
-    # Normalize target vector (Data.y)
-    Y = (input_graph.y - min_y) / (max_y - min_y)
-
-    normalized_input_graph = Data(x=X, edge_index=input_graph.edge_index, y=Y)
-    return normalized_input_graph
+    return Data(x=X, edge_index=input_graph.edge_index, y=Y)

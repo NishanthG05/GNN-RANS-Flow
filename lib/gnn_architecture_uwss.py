@@ -53,6 +53,7 @@ Date: 29 July 2023
 # Third-party libraries for the project
 
 # PyTorch
+import os
 import torch
 import torch.nn.functional as F
 from torch.utils.data import random_split
@@ -73,7 +74,7 @@ from lib.log import logs
 # hyper-parameters
 from hyper_params import BATCH_SIZE_PER_GPU,EDGE_CONV_MLP_LAYERS, EDGE_CONV_MLP_SIZE, DECODER_LAYER_SIZE_LIST, USE_DECAY_LR, FIXED_LEARNING_RATE, INITIAL_LEARNING_RATE, DECAY_FACTOR
 
-num_cpus = 8  # Number of available CPUs, on Taurus NUMA core CPUs, == '--cpus-per-task=8'
+num_cpus = 0  # Set to 0 for compatibility; increase on HPC (e.g., 8 on Taurus NUMA core CPUs)
 
 # SEED
 # Use a SEED_VALUE for reproducibility
@@ -87,8 +88,8 @@ torch_geometric.seed_everything(seed=SEED_VALUE)
 pl.seed_everything(SEED_VALUE, workers=True)
 
 # input features
-INPUT_FEATURES = 3 # [node_x_coord, node_y_coord, node_tag]
-OUTPUT_LABELS = 3 # [ux, uy, wss]
+INPUT_FEATURES = 8 # [xx, yy, Z_relative, SDF, Bldg_height, U_over_Uref, dir_sin, dir_cos]
+OUTPUT_LABELS = 1 # [mag_U]
 
 
 class GNNDataModule(pl.LightningDataModule):
@@ -116,8 +117,18 @@ class GNNDataModule(pl.LightningDataModule):
             stage (str): Stage of training (e.g., 'fit', 'validate', 'test').
         """
         self.train_dataset_dict, self.val_dataset_dict, self.test_dataset_dict = data_utils.split_dataset(self.pyg_graph_dict)
-        norm_stats = data_utils.get_minmax_normalization_stats(self.train_dataset_dict)
-        self.train_dataset_dict, self.val_dataset_dict, self.test_dataset_dict = data_utils.minmax_normalize_dataset(norm_stats, self.train_dataset_dict, self.val_dataset_dict, self.test_dataset_dict)
+        
+        # Apply Z-score normalization to features and targets
+        # This is critical: raw Delta_U values cluster near -1.0, making MSE loss ineffective
+        self.norm_stats = data_utils.get_std_normalization_stats(self.train_dataset_dict)
+        self.train_dataset_dict, self.val_dataset_dict, self.test_dataset_dict = \
+            data_utils.std_normalize_dataset(
+                self.norm_stats,
+                self.train_dataset_dict,
+                self.val_dataset_dict,
+                self.test_dataset_dict
+            )
+        logs.info("Z-score normalization applied to features and targets.")
 
         if (stage == 'fit') and (self.noise_std!=0):
             # Add Gaussian noise to training data
@@ -367,8 +378,9 @@ class LightningEdgeConvModel(pl.LightningModule):
         """
         out = self.forward(train_batch.x, train_batch.edge_index)
         loss = self.loss(out, train_batch.y)
-        # Log the training loss to TensorBoard
-        self.log('train_loss', loss, batch_size=train_batch.x.shape[0], sync_dist=True, prog_bar=True,on_step=True, on_epoch=True, logger=True)
+        
+        # Log metrics
+        self.log('train_loss', loss, batch_size=train_batch.x.shape[0], sync_dist=True, prog_bar=True, on_epoch=True)
         
         return loss
 
@@ -448,7 +460,7 @@ class LightningEdgeConvModel(pl.LightningModule):
         if USE_DECAY_LR:
             # From Chen et. al. (2021)
             optimizer = torch.optim.Adam(self.parameters(), lr=INITIAL_LEARNING_RATE)
-            lr_scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lambda epoch: lr_initial / (1 + gamma * epoch))
+            lr_scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lambda epoch: INITIAL_LEARNING_RATE / (1 + DECAY_FACTOR * epoch))
             return [optimizer], [lr_scheduler]
         else:
             return optimizer

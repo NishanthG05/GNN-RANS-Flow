@@ -25,26 +25,26 @@ All the above parameters are required for the proper configuration and training 
 
 # Define GNN model hyperparameters
 EDGE_CONV_MLP_LAYERS = 3 # Number of layers in the MLP; Default = 3
-EDGE_CONV_MLP_SIZE = 64  # Number of neuros per layer of EdgeConvolution;  Default = 128
+EDGE_CONV_MLP_SIZE = 128  # Number of neuros per layer of EdgeConvolution;  Default = 128
 DECODER_LAYER_SIZE_LIST = [1024,512,256] # Number of neurons in each layer of Decoder;  Default = [1024,512,256]
 
 # GNN Training Parameters
 
 # Batch size based on number of GPUs for DDP multi-node-GPU strategy
-NUM_GPUS = 4  # Number of GPUs
-BATCH_SIZE = 16  # 1500 set: 12
-BATCH_SIZE_PER_GPU = BATCH_SIZE // NUM_GPUS
+NUM_GPUS = 0  # Number of GPUs
+BATCH_SIZE = 8  # Reduced for stride=4 larger graphs (126x126 nodes)
+BATCH_SIZE_PER_GPU = BATCH_SIZE // max(1, NUM_GPUS)
 
 # Training step parameters
-MAX_EPOCHS = 1000
-EARLY_STOPPING_PATIENCE = 80
+MAX_EPOCHS = 500
+EARLY_STOPPING_PATIENCE = 100  # High patience to force training
 
 # Learning rate parameters
-FIXED_LEARNING_RATE = 1e-4 # Default = 1e-4
+FIXED_LEARNING_RATE = 1e-3 # Default = 1e-4
 
-USE_DECAY_LR = False  # Set to True to use decaying learning rate, False to use fixed learning rate
-INITIAL_LEARNING_RATE = 1e-3  # Initial learning rate for decay; Default = 2e-3
-DECAY_FACTOR = 1e-3  # Decay factor for decay learning rate; Default = 2e-3
+USE_DECAY_LR = True  # Enable decaying learning rate for better convergence
+INITIAL_LEARNING_RATE = 5e-3  # Higher initial LR with decay for normalized targets
+DECAY_FACTOR = 2e-3  # Decay factor for decay learning rate
 
 # Training noise
 TRAIN_NOISE_STD = 0.02 # Concept from MESHGRAPHNETS

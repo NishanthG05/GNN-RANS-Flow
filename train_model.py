@@ -26,16 +26,13 @@ import pytorch_lightning as pl
 from pytorch_lightning.loggers import TensorBoardLogger, CSVLogger
 from pytorch_lightning.callbacks import ModelCheckpoint
 from pytorch_lightning.callbacks.early_stopping import EarlyStopping
-from pytorch_lightning.plugins.environments import SLURMEnvironment
 import torch_geometric
 from torch_geometric.loader import DataLoader
 from torch_geometric.data import Dataset
 from lib import data_utils
-from lib import mesh_utils
 from lib.log import logs
 from lib import gnn_architecture_uwss  # UWSS model
 from hyper_params import NUM_GPUS, MAX_EPOCHS, EARLY_STOPPING_PATIENCE, TRAIN_NOISE_STD
-from lib import sanity_check
 
 # Specify the data directory
 data_dir = Path("./data/")
@@ -57,7 +54,7 @@ def load_model_weights(gnn_model, checkpoint_path):
     Returns:
         pytorch_lightning.LightningModule: The GNN model with loaded weights.
     """
-    checkpoint = torch.load(checkpoint_path)
+    checkpoint = torch.load(checkpoint_path, weights_only=False)
     gnn_model.load_state_dict(checkpoint["state_dict"])
     logs.info("Model weights loaded from %s" % checkpoint_path)
     return gnn_model
@@ -77,9 +74,15 @@ def main():
     torch.set_float32_matmul_precision('high')
 
     # Load data
-    pyg_data_path = Path("/beegfs/ws/1/saje570c-obstacle-flow/surrogate_model/pyg_dataset/")  # UWSS model
-    dataset_name = 'airfoil_bump_triangle_2998.pt'
-    pyg_graph_dict = torch.load(pyg_data_path.joinpath(dataset_name))
+    pyg_data_path = Path("./data/")  # Local test path
+    dataset_name = 'test_dataset.pt' # Target local small dataset
+    raw_data = torch.load(pyg_data_path.joinpath(dataset_name), weights_only=False)
+    # Handle new format: dict with 'graphs' key + metadata
+    if isinstance(raw_data, dict) and 'graphs' in raw_data:
+        pyg_graph_dict = raw_data['graphs']
+        logs.info(f"Dataset grid: {raw_data.get('grid_h','?')}x{raw_data.get('grid_w','?')} (stride={raw_data.get('stride','?')})")
+    else:
+        pyg_graph_dict = raw_data  # Legacy format
 
     # Load dataset, for training use noise_std
     # UWSS model
@@ -118,12 +121,14 @@ def main():
 
     # If you want to validate based on the total training batches, set `check_val_every_n_epoch=None`.
     trainer = pl.Trainer(
-        accelerator="gpu",
-        devices=NUM_GPUS,
+        accelerator="auto",
+        devices=1,
         num_nodes=1,
-        strategy='ddp_find_unused_parameters_true',  # strategy='ddp',
+        strategy='auto',  # Local test strategy
         max_epochs=MAX_EPOCHS,
-        log_every_n_steps=10,  # 10
+        log_every_n_steps=1,  # 10
+        gradient_clip_val=1.0,
+        gradient_clip_algorithm="norm",
         logger=[tensorboard_logger, csv_logger],
         check_val_every_n_epoch=None,
         callbacks=[checkpoint_callback, early_stopping_callback]
@@ -136,7 +141,7 @@ def main():
     torch.save(gnn_model.state_dict(), gnn_model_name)
 
     # Test the model after training
-    trainer = pl.Trainer(devices=1, callbacks=[checkpoint_callback])
+    trainer = pl.Trainer(accelerator="auto", devices=1, callbacks=[checkpoint_callback])
     trainer.test(model=gnn_model, datamodule=gnn_dm, ckpt_path="best")
 
     # Record the end time
@@ -149,6 +154,14 @@ def main():
 
     # Print the time taken in hours
     logs.info("Time taken for training: {:.2f} hours".format(time_taken_hours))
+
+    # Run visualization to generate output images
+    logs.info("Generating output images...")
+    try:
+        import visualize_results
+        visualize_results.main()
+    except Exception as e:
+        logs.info(f"Visualization failed (non-critical): {e}")
 
 
 if __name__ == '__main__':
