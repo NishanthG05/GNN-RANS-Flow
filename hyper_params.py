@@ -36,7 +36,7 @@ BATCH_SIZE = 8  # Reduced for stride=4 larger graphs (126x126 nodes)
 BATCH_SIZE_PER_GPU = BATCH_SIZE // max(1, NUM_GPUS)
 
 # Training step parameters
-MAX_EPOCHS = 500
+MAX_EPOCHS = 50
 EARLY_STOPPING_PATIENCE = 100  # High patience to force training
 
 # Learning rate parameters

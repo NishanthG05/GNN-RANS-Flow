@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH -J gnn_rans_flow
-#SBATCH -A gts-pkastner3
+#SBATCH -A isye
 #SBATCH -N 1
 #SBATCH --ntasks-per-node=1
 #SBATCH --cpus-per-task=8

@@ -1,0 +1,6 @@
+05-07 22:52:23  :Number of available GPUs:0
+05-07 22:52:23  :Dataset grid: 126x126 (stride=4)
+05-07 22:52:24  :Data set is split into 9 training set, 0 validation set, and 1 test set!
+
+05-07 22:52:24  :Dataset z-score normalized using stats in ./data/std_normalization_stats.csv!
+05-07 22:52:24  :Z-score normalization applied to features and targets.

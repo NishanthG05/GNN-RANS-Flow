@@ -30,7 +30,7 @@ torch_geometric.seed_everything(seed=SEED_VALUE)
 pl.seed_everything(SEED_VALUE, workers=True)
 
 def load_model_weights(gnn_model, checkpoint_path):    
-    checkpoint = torch.load(checkpoint_path)
+    checkpoint = torch.load(checkpoint_path, map_location=torch.device('cpu'))
     gnn_model.load_state_dict(checkpoint["state_dict"])
     logs.info("Model weights loaded from %s"%(checkpoint_path))
     return gnn_model

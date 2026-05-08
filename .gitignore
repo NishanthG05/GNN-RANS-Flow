@@ -1,0 +1,21 @@
+# Data files and datasets
+*.npz
+*.pt
+*.ckpt
+*.csv
+
+# Temporary and local IDE files
+.DS_Store
+__pycache__/
+venv_gpu/
+*.pyc
+
+# Local result and output directories
+output_images/
+results_*/
+logs/
+checkpoints/
+
+# Very large folders
+Wind Comfort Data/
+GNN-RANS-Flow-ICE-Backup/
